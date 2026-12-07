@@ -1,0 +1,45 @@
+
+##### VAST.AI GPU BOX (no secrets on the box: scripts/vast/README.md)
+
+VAST_DIR := scripts/vast
+
+.PHONY: vast-offers
+vast-offers: ## List vast.ai offers for VAST_GPU, cheapest first (free)
+	@$(VAST_DIR)/list_offers.sh
+
+.PHONY: vast-list
+vast-list: ## List this account's vast.ai instances (all of them bill)
+	@$(VAST_DIR)/list_instances.sh
+
+.PHONY: vast-up
+vast-up: ## Rent a vast.ai offer: make vast-up OFFER=<id> (paid)
+	@$(VAST_DIR)/setup_instance.sh $(OFFER)
+
+.PHONY: vast-ssh
+vast-ssh: ## SSH into the vast.ai instance
+	@$(VAST_DIR)/ssh.sh
+
+.PHONY: vast-sync
+vast-sync: ## Push code and data (never .env) to the vast.ai instance
+	@$(VAST_DIR)/sync_up.sh
+
+.PHONY: vast-setup-remote
+vast-setup-remote: vast-sync ## Install the Python environment on the vast.ai instance
+	@$(VAST_DIR)/remote.sh setup
+
+.PHONY: vast-run
+vast-run: ## Start a capped job on the box: make vast-run HOURS=<H> CMD="python -u train.py"
+	@test -n "$(CMD)" || { echo 'usage: make vast-run HOURS=<H> CMD="<command>"'; exit 2; }
+	@$(VAST_DIR)/remote.sh job $(if $(HOURS),--max-hours $(HOURS)) $(CMD)
+
+.PHONY: vast-log
+vast-log: ## Tail the newest job log on the box
+	@$(VAST_DIR)/remote.sh log
+
+.PHONY: vast-collect
+vast-collect: ## Wait for the capped job, pull results, destroy the box: make vast-collect HOURS=<H>
+	@$(VAST_DIR)/collect.sh $(if $(HOURS),--max-hours $(HOURS))
+
+.PHONY: vast-terminate
+vast-terminate: ## Destroy the vast.ai instance
+	@$(VAST_DIR)/terminate_instance.sh

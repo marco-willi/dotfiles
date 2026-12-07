@@ -1,0 +1,32 @@
+
+##### LAMBDA GPU BOX
+
+LAMBDA_DIR := scripts/lambda
+
+.PHONY: lambda-list
+lambda-list: ## List Lambda instances and available GPU types
+	@$(LAMBDA_DIR)/list_instances.sh
+
+.PHONY: lambda-up
+lambda-up: ## Launch a Lambda GPU instance
+	@$(LAMBDA_DIR)/setup_instance.sh
+
+.PHONY: lambda-ip
+lambda-ip: ## Print the IP of the first active Lambda instance
+	@$(LAMBDA_DIR)/get_instance_ip.sh
+
+.PHONY: lambda-ssh
+lambda-ssh: ## SSH into the Lambda instance
+	@$(LAMBDA_DIR)/ssh.sh
+
+.PHONY: lambda-sync
+lambda-sync: ## Push code and .env to the Lambda instance
+	@$(LAMBDA_DIR)/sync_up.sh --env
+
+.PHONY: lambda-setup-remote
+lambda-setup-remote: lambda-sync ## Install the Python environment on the Lambda instance
+	@$(LAMBDA_DIR)/ssh.sh 'bash ~/<project-name>/scripts/lambda/setup_remote.sh'
+
+.PHONY: lambda-terminate
+lambda-terminate: ## Terminate the Lambda instance
+	@$(LAMBDA_DIR)/terminate_instance.sh

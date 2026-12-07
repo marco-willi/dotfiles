@@ -1,0 +1,3 @@
+# Force LF everywhere: shell scripts and snapshots are used inside Linux containers,
+# and a CRLF checkout on Windows breaks bash and the snapshot diffs.
+* text=auto eol=lf

@@ -1,0 +1,35 @@
+name: validate
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repository integrity
+        run: python3 scripts/validate.py
+      - name: Shell syntax
+        run: git ls-files '*.sh' | xargs -n1 bash -n
+      - name: ShellCheck
+        run: git ls-files '*.sh' | xargs shellcheck --severity=warning
+      - name: Executable bits (devcontainers run install.sh directly)
+        run: test -x install.sh && test -x agents/tools/check-source.sh
+      - name: Installer smoke test
+        run: bash scripts/test-install.sh
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks (full history)
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.28.0
+          git /repo --log-opts=--all --redact --no-banner

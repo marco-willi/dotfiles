@@ -1,0 +1,13 @@
+The MIT license in LICENSE covers the original content of this repository.
+The following files are copies of third-party text and remain under their own
+licenses:
+
+agents/tools/archify/source.snapshot
+    Install instructions from https://github.com/tt-a1i/archify
+    Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+
+agents/tools/rtk/source.snapshot
+    INSTALL.md from https://github.com/rtk-ai/rtk
+    Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+
+Tools named in agents/tools/ are not distributed here; they are installed from their own upstream sources under their own licenses.

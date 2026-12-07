@@ -1,0 +1,45 @@
+# repo-mcp instance for this repository (https://github.com/marco-willi/repo-mcp).
+# Read-only access for an external reviewer (ChatGPT) + review inbox (<inbox-rel>).
+# Paths are paths INSIDE the container (see compose.yaml). Validate after edits:
+#   make repo-mcp-validate
+name: <project-name>
+description: >-
+  <one paragraph for the reviewer: what the project is, what each root holds, which extension
+  tools to start with, data licence notes. Clients see it as the server instructions.>
+repository:
+  root: /repo
+  respect_gitignore: true            # convenience only, NOT a security boundary
+  exclude:
+    - '<mcp-dir>/**'                 # required: hides this config, .env and the build source
+    - '<inbox-rel>/reviews/**'       # the inbox's output (also mounted at /reviews)
+    # Everything the reviewer must not see, explicitly, even if gitignored, e.g.:
+    # - 'data/**'
+    # - 'logs/**'
+    # - '**/private/**'
+additional_roots: []                 # each needs its own :ro mount in compose.yaml
+# additional_roots:
+#   - name: data                     # alias; 'repo' is reserved
+#     path: /data/processed          # container path, NOT under /repo (roots must not overlap)
+#     exclude: []
+tools:
+  filesystem: true
+  text_search: true
+  git: true
+extensions: []
+# extensions:
+#   - <extension-file>               # relative to this file; bind-mounted next to it
+limits:
+  max_file_bytes: 524288
+  max_response_bytes: 131072
+  max_results: 100
+  max_tree_depth: 4
+  timeout_seconds: 10
+reviews:
+  enabled: true                      # submit_review -> <inbox-rel>/reviews/
+  inbox: /reviews                    # = <inbox-rel>; requests in <inbox-rel>/requests/
+server:
+  host: 0.0.0.0                      # private Docker network only; no public port
+  port: 8000
+  path: /mcp
+  allow_non_loopback: true
+  allowed_hosts: [repo-mcp]          # must equal the compose service name

@@ -1,0 +1,35 @@
+{
+  "name": "<project-name>",
+  // Lightweight agents-only image: Node LTS + python3 + uv + common CLI tools,
+  // with Claude Code and pi preinstalled (see .devcontainer/Dockerfile)
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "remoteUser": "node",
+  // Workspace configuration
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
+  "workspaceFolder": "/workspace",
+  // Agent logins and settings survive container rebuilds
+  "mounts": [
+    "source=<project-name>-claude-config,target=/home/node/.claude,type=volume",
+    "source=<project-name>-pi-config,target=/home/node/.pi,type=volume"
+  ],
+  "remoteEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude"
+  },
+  // Configure VS Code
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      },
+      "extensions": [
+        "anthropic.claude-code"
+      ]
+    }
+  },
+  // Lifecycle scripts
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "postStartCommand": "bash .devcontainer/post-start.sh"
+}

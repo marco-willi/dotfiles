@@ -1,0 +1,40 @@
+---
+title: "<project-name>"
+subtitle: "Report"
+author: "<author>"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    embed-resources: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+---
+
+```{python}
+# | tags: [setup]
+from pathlib import Path
+
+import pandas as pd
+
+DATA = Path("data")
+```
+
+## Overview
+
+What question does this report answer, and what's the headline result?
+
+## Results
+
+```{python}
+# df = pd.read_csv(DATA / "results.csv")
+# df
+```
+
+## Conclusion
+
+Summarize the findings and next steps.

@@ -1,0 +1,56 @@
+# repo-mcp sidecar (+ OpenAI Secure MCP Tunnel) for this repository.
+# Run on the Docker HOST (no docker in the devcontainer), via the Makefile:
+#   make repo-mcp-validate / repo-mcp-up / repo-mcp-doctor / repo-mcp-tunnel-up / repo-mcp-logs / repo-mcp-down
+# Images build from a local checkout in ./src (`make repo-mcp-src`, pinned to REPO_MCP_REF in the
+# Makefile). This also works with a private fork: BuildKit cannot fetch private git URLs.
+name: <project-name>-repo-mcp
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  pids_limit: 256
+
+services:
+  repo-mcp:
+    <<: *hardening
+    build:
+      context: ./src                             # pinned repo-mcp checkout
+      # Upstream image. With extension dependencies: `dockerfile: ../Dockerfile` (template).
+      dockerfile: deployment/Dockerfile
+    image: <project-name>-repo-mcp:local
+    # Run as the host user (Makefile passes `id -u`/`id -g`) so it can write the review inbox
+    # (owned by you) and reviews stay deletable without sudo. All other mounts are :ro.
+    user: "${REPO_MCP_UID:-1000}:${REPO_MCP_GID:-1000}"
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: 1g
+    volumes:
+      - <repo-root-rel>:/repo:ro                 # this repo, read-only
+      - ./repo-mcp.yaml:/config/repo-mcp.yaml:ro
+      # - ./<extension-file>:/config/<extension-file>:ro   # extension, next to the config
+      # One read-only mount per additional_roots entry, outside /repo, e.g.:
+      # - <repo-root-rel>/data/processed:/data/processed:ro
+      # Review inbox: the only writable mount (the server creates requests/ and reviews/)
+      - <repo-root-rel>/<inbox-rel>:/reviews:rw
+    ports:
+      # loopback only, for the MCP inspector; set REPO_MCP_INSPECTOR_PORT if it is taken
+      - "127.0.0.1:${REPO_MCP_INSPECTOR_PORT:-<inspector-port>}:8000"
+
+  tunnel:
+    <<: *hardening
+    profiles: [tunnel]
+    build:
+      context: ./src/deployment/tunnel           # pinned, SHA-256-verified tunnel-client
+    image: <project-name>-repo-mcp-tunnel:local
+    depends_on:
+      repo-mcp:
+        condition: service_healthy
+    environment:
+      # One tunnel per MCP server (one server = one tunnel = one ChatGPT plugin).
+      CONTROL_PLANE_API_KEY: ${CONTROL_PLANE_API_KEY:-}
+      CONTROL_PLANE_TUNNEL_ID: ${CONTROL_PLANE_TUNNEL_ID:-}
+      MCP_SERVER_URL: http://repo-mcp:8000/mcp
+    tmpfs: ["/tmp:size=16m", "/home/tunnel:size=16m,uid=10002,gid=10002"]
+    mem_limit: 256m
+    # No ports: tunnel-client only makes outbound HTTPS calls to api.openai.com.
