@@ -1,7 +1,8 @@
 #!/bin/bash
 # Provision this environment from the repo. Each component installs independently:
 #   skills      links agents/skills into the user's coding agents
-#   pi-config   installs the Pi packages declared in agents/config/pi/settings.json
+#   pi-config   installs the Pi packages declared in agents/config/pi/settings.json and links
+#               Pi's APPEND_SYSTEM.md
 #
 # Run with no arguments by devcontainer post-create scripts and by VS Code's `dotfiles.repository`
 # setting, so the default must stay non-interactive, need no privileges and exit 0 on conflicts.
@@ -115,7 +116,7 @@ prune() {
 
 # Link a skill directory or a config file, never replacing something of the user's without --force.
 link_entry() {
-    local src="$1" dest="$2" current
+    local src="$1" dest="$2" backup_dir="${3:-}" current
     if [ -L "$dest" ]; then
         current="$(readlink "$dest")"
         if [ "$current" = "$src" ]; then
@@ -135,9 +136,10 @@ link_entry() {
             conflicts=$((conflicts + 1))
             return
         fi
-        # Back up one level up, so the agent doesn't load the old copy.
+        # By default one level up, so the agent doesn't load the old copy.
         local backup
-        backup="$(dirname "$(dirname "$dest")")/$(basename "$dest").bak.$(date +%Y%m%d%H%M%S)"
+        [ -n "$backup_dir" ] || backup_dir="$(dirname "$(dirname "$dest")")"
+        backup="$backup_dir/$(basename "$dest").bak.$(date +%Y%m%d%H%M%S)"
         run mv "$dest" "$backup"
         report backup "$backup"
     fi
@@ -192,6 +194,7 @@ pi_unavailable() {
 install_pi_config() {
     local planner="$DOTFILES_DIR/scripts/pi-packages.mjs" managed="$PI_SRC/settings.json"
     local extension="$PI_DIR/extensions/pi-lens-no-autoinstall.ts"
+    local prompt="$PI_DIR/APPEND_SYSTEM.md" link
     local plan action spec detail version major minor backed_up=0
     local done_specs=()
 
@@ -202,11 +205,13 @@ install_pi_config() {
     echo "pi-config: $PI_DIR"
 
     if [ "$UNINSTALL" = 1 ]; then
-        if [ -L "$extension" ] && ours "$(readlink "$extension")"; then
-            run rm "$extension"
-            report removed "$extension"
-            removed=$((removed + 1))
-        fi
+        for link in "$extension" "$prompt"; do
+            if [ -L "$link" ] && ours "$(readlink "$link")"; then
+                run rm "$link"
+                report removed "$link"
+                removed=$((removed + 1))
+            fi
+        done
         report kept "Pi packages (see \`pi list\`; remove one with \`pi remove <source>\`)"
         return
     fi
@@ -228,6 +233,7 @@ install_pi_config() {
     # Before the packages, so pi-lens never runs without it.
     run mkdir -p "$PI_DIR/extensions"
     link_entry "$PI_SRC/pi-lens-no-autoinstall.ts" "$extension"
+    link_entry "$PI_SRC/APPEND_SYSTEM.md" "$prompt" "$PI_DIR"
 
     while IFS=$'\t' read -r action spec detail; do
         spec="${spec%$'\r'}" detail="${detail%$'\r'}"

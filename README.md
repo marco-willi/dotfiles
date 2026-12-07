@@ -9,7 +9,7 @@ git clone https://github.com/marco-willi/dotfiles.git ~/dotfiles
 ~/dotfiles/install.sh        # --help for options
 ```
 
-This symlinks the skills and, where Pi is installed, adds my [Pi packages](agents/config/pi/README.md).
+This symlinks the skills and, where Pi is installed, adds my [Pi packages and preferences](agents/config/pi/README.md).
 Existing files and local settings are left alone. To update, `git pull` and run it again.
 `--components skills` or `--components pi-config` installs one of the two.
 Devcontainers get it through VS Code's `"dotfiles.repository": "marco-willi/dotfiles"` or the

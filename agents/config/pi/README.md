@@ -45,7 +45,33 @@ The script writes to `~/.pi/agent`, or `$PI_CODING_AGENT_DIR`:
 
 - `pi install` adds the packages to `settings.json` and installs them under `npm/`.
 - `extensions/pi-lens-no-autoinstall.ts` links to [the file here](pi-lens-no-autoinstall.ts).
+- `APPEND_SYSTEM.md` links to [my working preferences](APPEND_SYSTEM.md).
 - `dotfiles-packages.json` records which versions the script put there.
+
+## Working preferences
+
+[APPEND_SYSTEM.md](APPEND_SYSTEM.md) is added to Pi's default system prompt (there is no
+`SYSTEM.md`, which would replace it). An existing file of your own is a conflict and kept; `--force`
+replaces it and keeps a `.bak.<timestamp>` copy next to it. Edits and `git pull` apply to new
+sessions through the link.
+
+Pi uses **one** appended file, it does not combine them:
+
+| Situation | What is appended |
+| --- | --- |
+| `--append-system-prompt` on the command line | only that |
+| trusted project with `.pi/APPEND_SYSTEM.md` | only the project file |
+| otherwise, including an untrusted project | this file |
+
+A project that needs its own additions and these preferences has to repeat them in its file.
+
+With `pi-subagents`:
+
+- **Fresh subagents (the default) do not get the preferences**, nor a project's `APPEND_SYSTEM.md`:
+  the package leaves it out on purpose. They work from their agent prompt and the task, so state
+  agreed decisions and limits (such as "report only, change nothing") in the delegation.
+- **Forked subagents** (`context: "fork"`, the default of `oracle`) inherit the parent's system
+  prompt, preferences included.
 
 ## Local settings
 

@@ -111,12 +111,12 @@ echo '{"theme":"dark","packages":["npm:mine@1.0.0",{"source":"npm:pi-web-access@
 "$HOME/dotfiles/install.sh" --components pi-config --dry-run >/dev/null
 if [ -e "$HOME/.pi/agent/extensions" ] || has pi-lens; then fail "--dry-run changed pi"; fi
 out=$("$HOME/dotfiles/install.sh" --components pi-config)
-expect "$out" "installed $n_pkgs, updated 0, unchanged 0, removed 0, conflicts 1"
+expect "$out" "installed $((n_pkgs + 1)), updated 0, unchanged 0, removed 0, conflicts 1"
 if ! { has '"theme":"dark"' && has npm:mine@1.0.0 && has npm:pi-web-access@0.0.1; }; then fail "local settings not preserved"; fi
 [ -L "$HOME/.pi/agent/extensions/pi-lens-no-autoinstall.ts" ] || fail "pi-lens guard not linked"
 [ ! -e "$HOME/.claude" ] || fail "pi-config touched claude"
 out=$("$HOME/dotfiles/install.sh" --components pi-config)
-expect "$out" "installed 0, updated 0, unchanged $n_pkgs, removed 0, conflicts 1"
+expect "$out" "installed 0, updated 0, unchanged $((n_pkgs + 1)), removed 0, conflicts 1"
 out=$("$HOME/dotfiles/install.sh" --components pi-config --force)
 expect "$out" "updated 1"
 has '"skills":[]' || fail "package filter lost"
@@ -124,8 +124,8 @@ has '"skills":[]' || fail "package filter lost"
 # a new pin updates what the script installed; a dropped package is kept
 sed -i.orig 's/pi-lens@[0-9.]*/pi-lens@99.0.0/; s/"npm:pi-interactive-shell@[0-9.]*",//' "$managed"
 out=$("$HOME/dotfiles/install.sh" --components pi-config)
-# unchanged counts the guard link too: n_pkgs - 2 packages plus 1
-expect "$out" "updated 1, unchanged $((n_pkgs - 1)), removed 0, conflicts 0"
+# unchanged counts the two links too: n_pkgs - 2 packages plus 2
+expect "$out" "updated 1, unchanged $n_pkgs, removed 0, conflicts 0"
 expect "$out" "unmanaged"
 if ! { has npm:pi-lens@99.0.0 && has pi-interactive-shell; }; then fail "update or keep failed"; fi
 sed -i.orig 's/pi-lens@99.0.0/pi-lens@99.0.1/' "$managed"
@@ -141,6 +141,23 @@ echo '{"packages":["npm:@tintinweb/pi-subagents@0.1.0","git:github.com/apmantza/
 out=$("$REPO/install.sh" --components pi-config)
 expect "$out" "conflicts 2"
 if has npm:pi-subagents || has npm:pi-lens; then fail "installed next to another source"; fi
+
+# APPEND_SYSTEM.md is linked into the agent dir, never over a file of the user's
+new_home pi-prompt
+export PI_CODING_AGENT_DIR="$HOME/custom"
+mkdir -p "$PI_CODING_AGENT_DIR"
+prompt="$PI_CODING_AGENT_DIR/APPEND_SYSTEM.md"
+echo mine > "$prompt"
+out=$("$REPO/install.sh" --components pi-config)
+expect "$out" "conflicts 1"
+[ ! -L "$prompt" ] && [ "$(cat "$prompt")" = mine ] || fail "user APPEND_SYSTEM.md overwritten"
+"$REPO/install.sh" --components pi-config --force >/dev/null
+cmp -s "$prompt" "$REPO/agents/config/pi/APPEND_SYSTEM.md" && [ -L "$prompt" ] || fail "APPEND_SYSTEM.md not linked"
+[ "$(cat "$PI_CODING_AGENT_DIR"/APPEND_SYSTEM.md.bak.*)" = mine ] || fail "no APPEND_SYSTEM.md backup"
+"$REPO/install.sh" --components pi-config --uninstall >/dev/null
+[ ! -e "$prompt" ] && [ ! -L "$prompt" ] || fail "uninstall kept the APPEND_SYSTEM.md link"
+[ ! -e "$PI_CODING_AGENT_DIR/SYSTEM.md" ] && [ ! -e "$HOME/.claude" ] || fail "unexpected files"
+unset PI_CODING_AGENT_DIR
 
 new_home pi-excluded
 "$REPO/install.sh" --agents claude >/dev/null
