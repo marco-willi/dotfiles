@@ -22,6 +22,9 @@ directory. Start with `tools/README.md`.
 The live `source` of a tool is the install authority; the catalog only says where it is, adds local
 notes, and keeps a reviewed snapshot so upstream changes are visible.
 
+**Pi packages** (extensions) are not in the catalog. For one, read *Optional packages* in
+`config/pi/README.md`, check its overlap with `pi list`, then confirm and run `pi install`.
+
 ## Install a tool
 
 1. **Find.** Match the request against `tools/README.md`, then read `tools/<name>/TOOL.md`.

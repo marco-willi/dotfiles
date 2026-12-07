@@ -16,6 +16,17 @@ id_ed25519*
 .claude/
 .pi/
 
+# Pi state and private configuration: belongs in ~/.pi/agent, never in this repo
+auth.json
+mcp.json
+.mcp.json
+mcp-auth.json
+mcp-adapter.json
+web-search.json
+trust.json
+sessions/
+node_modules/
+
 # Generated
 __pycache__/
 *.pyc

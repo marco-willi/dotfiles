@@ -4,6 +4,8 @@ Tools coding agents can install on demand (skills, CLIs, MCP servers). Installs 
 agent through the `agent-tools` skill, using each tool's **live** install instructions, so they
 don't go stale here.
 
+Pi packages are not listed here: see [agents/config/pi](../config/pi/README.md#optional-packages).
+
 | Tool | Kind | Use when |
 | --- | --- | --- |
 | [archify](archify/TOOL.md) | skill | the user wants an interactive diagram or explainer of a system, plan or codebase |

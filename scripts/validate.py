@@ -5,6 +5,7 @@
     python scripts/validate.py --catalog   regenerate the skill catalog in README.md
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "agents" / "skills"
 TOOLS = ROOT / "agents" / "tools"
+PI = ROOT / "agents" / "config" / "pi"
 BEGIN, END = "<!-- skills:begin -->", "<!-- skills:end -->"
 DOMAINS = {
     "engineering": "Software engineering",
@@ -85,7 +87,7 @@ def check_skills(errors):
 
 def check_references(errors):
     """Markdown links, and `templates/...` / `references/...` paths named in a skill."""
-    for md in [ROOT / "README.md", *SKILLS.glob("**/*.md"), *TOOLS.glob("**/*.md")]:
+    for md in [ROOT / "README.md", PI / "README.md", *SKILLS.glob("**/*.md"), *TOOLS.glob("**/*.md")]:
         if not md.is_file() or "templates" in md.relative_to(ROOT).parts:
             continue  # templates describe files of the target project
         rel = md.relative_to(ROOT).as_posix()
@@ -121,6 +123,30 @@ def check_tools(errors):
             errors.append(f"agents/tools/README.md: no row for {name}")
 
 
+def check_pi(errors):
+    """The managed Pi packages are pinned, match the README table and are not also optional."""
+    rel = "agents/config/pi"
+    try:
+        packages = json.loads(read(PI / "settings.json"))["packages"]
+    except (OSError, ValueError, KeyError) as error:
+        errors.append(f"{rel}/settings.json: {error!r}")
+        return
+    names = set()
+    for spec in packages:
+        match = re.fullmatch(r"npm:((?:@[^/@]+/)?[^/@]+)@\d+\.\d+\.\d+", str(spec))
+        if not match:
+            errors.append(f"{rel}/settings.json: '{spec}' is not npm:<name>@<exact version>")
+            continue
+        names.add(match.group(1))
+    readme = read(PI / "README.md")
+    rows = set(re.findall(r"^\| \[([^\]`]+)\]\(https://github", readme, re.M))
+    if names != rows:
+        errors.append(f"{rel}/README.md: package table differs from settings.json: {sorted(names ^ rows)}")
+    optional = set(re.findall(r"^\| \[`npm:(.+?)@[\d.]+`\]", readme, re.M))
+    for name in sorted(names & optional):
+        errors.append(f"{rel}/README.md: {name} is listed as optional but is a default package")
+
+
 def main():
     readme = ROOT / "README.md"
     block = re.compile(re.escape(BEGIN) + ".*?" + re.escape(END), re.S)
@@ -135,6 +161,7 @@ def main():
     check_skills(errors)
     check_references(errors)
     check_tools(errors)
+    check_pi(errors)
     current = block.search(read(readme)) if readme.is_file() else None
     if not current or current.group(0) != catalog():
         errors.append("README.md: skill catalog is stale (python scripts/validate.py --catalog)")

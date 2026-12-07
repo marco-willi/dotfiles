@@ -1,0 +1,9 @@
+{
+  "packages": [
+    "npm:pi-subagents@0.90.0",
+    "npm:pi-mcp-adapter@7.0.1",
+    "npm:pi-web-access@0.48.0",
+    "npm:pi-interactive-shell@0.18.0",
+    "npm:pi-lens@4.5.3"
+  ]
+}

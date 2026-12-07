@@ -6,6 +6,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 unset CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR DOTFILES_AGENTS DOTFILES_COMPONENTS
+# The skill tests must not install real Pi packages where pi happens to be on PATH.
+export DOTFILES_COMPONENTS=skills
 
 n_skills=$(find "$REPO/agents/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l)
 total=$((2 * n_skills))
@@ -70,4 +72,78 @@ if "$REPO/install.sh" --components skills,nope >/dev/null 2>&1; then fail "unkno
 out=$(DOTFILES_COMPONENTS=skills "$REPO/install.sh")
 expect "$out" "installed $total"
 
-echo "OK: install.sh smoke test ($n_skills skills)"
+# pi-config against a stand-in for pi, which records packages without downloading anything
+mkdir -p "$WORK/bin"
+cat > "$WORK/bin/pi" <<'EOF'
+#!/usr/bin/env node
+const fs = require("fs");
+const [command, spec] = process.argv.slice(2);
+if (command === "--version") { console.log("1.8.0"); process.exit(0); }
+if (process.env.FAKE_PI_FAIL && spec.includes(process.env.FAKE_PI_FAIL)) process.exit(1);
+const dir = process.env.PI_CODING_AGENT_DIR || `${process.env.HOME}/.pi/agent`;
+const file = `${dir}/settings.json`;
+const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {};
+const name = (s) => s.replace(/^npm:/, "").replace(/(?<=.)@[^@/]*$/, "");
+const packages = (settings.packages ??= []);
+const i = packages.findIndex((p) => name(p.source ?? p) === name(spec));
+if (command === "remove") packages.splice(i, 1);
+else {
+  if (i < 0) packages.push(spec);
+  else if (packages[i].source) packages[i].source = spec;
+  else packages[i] = spec;
+  const pkg = `${dir}/npm/node_modules/${name(spec)}`;
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(`${pkg}/package.json`, JSON.stringify({ version: spec.split("@").pop() }));
+}
+fs.writeFileSync(file, JSON.stringify(settings));
+EOF
+chmod +x "$WORK/bin/pi"
+unset DOTFILES_COMPONENTS
+PATH="$WORK/bin:$PATH"
+has() { grep -qF -- "$1" "$HOME/.pi/agent/settings.json"; }
+
+new_home pi
+cp -R "$REPO" "$HOME/dotfiles"
+managed="$HOME/dotfiles/agents/config/pi/settings.json"
+n_pkgs=$(grep -c '"npm:' "$managed")
+mkdir -p "$HOME/.pi/agent"
+echo '{"theme":"dark","packages":["npm:mine@1.0.0",{"source":"npm:pi-web-access@0.0.1","skills":[]}]}' > "$HOME/.pi/agent/settings.json"
+"$HOME/dotfiles/install.sh" --components pi-config --dry-run >/dev/null
+if [ -e "$HOME/.pi/agent/extensions" ] || has pi-lens; then fail "--dry-run changed pi"; fi
+out=$("$HOME/dotfiles/install.sh" --components pi-config)
+expect "$out" "installed $n_pkgs, updated 0, unchanged 0, removed 0, conflicts 1"
+if ! { has '"theme":"dark"' && has npm:mine@1.0.0 && has npm:pi-web-access@0.0.1; }; then fail "local settings not preserved"; fi
+[ -L "$HOME/.pi/agent/extensions/pi-lens-no-autoinstall.ts" ] || fail "pi-lens guard not linked"
+[ ! -e "$HOME/.claude" ] || fail "pi-config touched claude"
+out=$("$HOME/dotfiles/install.sh" --components pi-config)
+expect "$out" "installed 0, updated 0, unchanged $n_pkgs, removed 0, conflicts 1"
+out=$("$HOME/dotfiles/install.sh" --components pi-config --force)
+expect "$out" "updated 1"
+has '"skills":[]' || fail "package filter lost"
+
+# a new pin updates what the script installed; a dropped package is kept
+sed -i.orig 's/pi-lens@[0-9.]*/pi-lens@99.0.0/; s/"npm:pi-interactive-shell@[0-9.]*",//' "$managed"
+out=$("$HOME/dotfiles/install.sh" --components pi-config)
+# unchanged counts the guard link too: n_pkgs - 2 packages plus 1
+expect "$out" "updated 1, unchanged $((n_pkgs - 1)), removed 0, conflicts 0"
+expect "$out" "unmanaged"
+if ! { has npm:pi-lens@99.0.0 && has pi-interactive-shell; }; then fail "update or keep failed"; fi
+sed -i.orig 's/pi-lens@99.0.0/pi-lens@99.0.1/' "$managed"
+if out=$(FAKE_PI_FAIL=pi-lens "$HOME/dotfiles/install.sh" --components pi-config); then fail "failed install exited 0"; fi
+expect "$out" "failed 1"
+echo '{ broken' > "$HOME/.pi/agent/settings.json"
+if "$HOME/dotfiles/install.sh" --components pi-config >/dev/null 2>&1; then fail "broken settings.json accepted"; fi
+
+# another source of a managed package, such as the other subagent implementation, blocks it
+new_home pi-other
+mkdir -p "$HOME/.pi/agent"
+echo '{"packages":["npm:@tintinweb/pi-subagents@0.1.0","git:github.com/apmantza/pi-lens@v1"]}' > "$HOME/.pi/agent/settings.json"
+out=$("$REPO/install.sh" --components pi-config)
+expect "$out" "conflicts 2"
+if has npm:pi-subagents || has npm:pi-lens; then fail "installed next to another source"; fi
+
+new_home pi-excluded
+"$REPO/install.sh" --agents claude >/dev/null
+[ ! -e "$HOME/.pi" ] || fail "--agents claude touched pi"
+
+echo "OK: install.sh smoke test ($n_skills skills, $n_pkgs Pi packages)"

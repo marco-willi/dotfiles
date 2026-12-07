@@ -1,6 +1,7 @@
 #!/bin/bash
-# Provision this environment from the repo. Each component installs independently; today there is
-# one, `skills`, which links agents/skills into the user's coding agents.
+# Provision this environment from the repo. Each component installs independently:
+#   skills      links agents/skills into the user's coding agents
+#   pi-config   installs the Pi packages declared in agents/config/pi/settings.json
 #
 # Run with no arguments by devcontainer post-create scripts and by VS Code's `dotfiles.repository`
 # setting, so the default must stay non-interactive, need no privileges and exit 0 on conflicts.
@@ -11,29 +12,33 @@ usage() {
 Usage: install.sh [options]
 
   --components LIST
-                  comma-separated components to install: skills
-                  (default: $DOTFILES_COMPONENTS, else skills)
+                  comma-separated components to install: skills, pi-config
+                  (default: $DOTFILES_COMPONENTS, else skills,pi-config; by default
+                  pi-config is skipped when pi is not installed)
   --agents LIST   comma-separated agents to configure: claude, pi
                   (default: $DOTFILES_AGENTS, else claude,pi)
   --dry-run       report what would change, change nothing
   --force         replace conflicting entries, keeping each as <name>.bak.<timestamp>
-                  next to the skills directory
+                  (conflicting Pi packages are replaced, settings.json is backed up)
   --strict        exit 1 if there are conflicts
-  --uninstall     remove the links that point into this repo
+  --uninstall     remove the links that point into this repo (Pi packages are kept)
   -h, --help      show this help
 
 Directories: ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills),
-~/.pi/agent/skills (or $PI_CODING_AGENT_DIR/skills).
+~/.pi/agent/skills (or $PI_CODING_AGENT_DIR/skills). Pi settings: ~/.pi/agent/settings.json
+(or $PI_CODING_AGENT_DIR/settings.json).
 EOF
 }
 
-COMPONENTS="${DOTFILES_COMPONENTS:-skills}"
+COMPONENTS="${DOTFILES_COMPONENTS:-skills,pi-config}"
+# Whether the components were asked for: only then is a missing prerequisite an error.
+EXPLICIT="${DOTFILES_COMPONENTS:+1}"
 AGENTS="${DOTFILES_AGENTS:-claude,pi}"
 DRY_RUN=0 FORCE=0 STRICT=0 UNINSTALL=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --components) [ $# -ge 2 ] || { echo "--components needs a value" >&2; exit 2; }; COMPONENTS="$2"; shift ;;
-        --components=*) COMPONENTS="${1#*=}" ;;
+        --components) [ $# -ge 2 ] || { echo "--components needs a value" >&2; exit 2; }; COMPONENTS="$2"; EXPLICIT=1; shift ;;
+        --components=*) COMPONENTS="${1#*=}"; EXPLICIT=1 ;;
         --agents) [ $# -ge 2 ] || { echo "--agents needs a value" >&2; exit 2; }; AGENTS="$2"; shift ;;
         --agents=*) AGENTS="${1#*=}" ;;
         --dry-run) DRY_RUN=1 ;;
@@ -58,6 +63,8 @@ done
 DOTFILES_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
 DOTFILES_REAL="$(cd "$(dirname "$SOURCE")" && pwd -P)"
 SKILLS_SRC="$DOTFILES_DIR/agents/skills"
+PI_SRC="$DOTFILES_DIR/agents/config/pi"
+PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 
 # Git Bash on Windows silently copies instead of linking unless native symlinks are available.
 case "$(uname -s)" in
@@ -73,7 +80,7 @@ case "$(uname -s)" in
         ;;
 esac
 
-installed=0 updated=0 unchanged=0 removed=0 conflicts=0
+installed=0 updated=0 unchanged=0 removed=0 conflicts=0 failures=0
 
 run() { [ "$DRY_RUN" = 1 ] || "$@"; }
 report() { printf '  %-10s %s\n' "$1" "$2"; }
@@ -83,7 +90,7 @@ ours() {
     local root
     for root in "$DOTFILES_DIR" "$DOTFILES_REAL"; do
         case "$1" in
-            "$root"/agents/skills/* | "$root"/.claude/skills | "$root"/.claude/skills/*) return 0 ;;
+            "$root"/agents/skills/* | "$root"/agents/config/pi/* | "$root"/.claude/skills | "$root"/.claude/skills/*) return 0 ;;
         esac
     done
     return 1
@@ -106,7 +113,8 @@ prune() {
     done
 }
 
-link_skill() {
+# Link a skill directory or a config file, never replacing something of the user's without --force.
+link_entry() {
     local src="$1" dest="$2" current
     if [ -L "$dest" ]; then
         current="$(readlink "$dest")"
@@ -127,7 +135,7 @@ link_skill() {
             conflicts=$((conflicts + 1))
             return
         fi
-        # Back up outside the skills dir, so the agent doesn't load the old copy as a skill.
+        # Back up one level up, so the agent doesn't load the old copy.
         local backup
         backup="$(dirname "$(dirname "$dest")")/$(basename "$dest").bak.$(date +%Y%m%d%H%M%S)"
         run mv "$dest" "$backup"
@@ -142,7 +150,7 @@ install_agent_skills() {
     local agent="$1" dir skill
     case "$agent" in
         claude) dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" ;;
-        pi) dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/skills" ;;
+        pi) dir="$PI_DIR/skills" ;;
         *) echo "unknown agent: $agent (supported: claude, pi)" >&2; exit 2 ;;
     esac
     echo "$agent: $dir"
@@ -167,11 +175,122 @@ install_agent_skills() {
     for skill in "$SKILLS_SRC"/*/; do
         [ -f "$skill/SKILL.md" ] || continue
         skill="${skill%/}"
-        link_skill "$skill" "$dir/$(basename "$skill")"
+        link_entry "$skill" "$dir/$(basename "$skill")"
     done
 }
 
-# A new component is a function install_<name> plus its name in the check below.
+# A prerequisite of pi-config is missing: an error if the component was asked for, else a skip.
+pi_unavailable() {
+    if [ -n "$EXPLICIT" ]; then
+        report failed "$1"
+        failures=$((failures + 1))
+    else
+        report skipped "$1"
+    fi
+}
+
+install_pi_config() {
+    local planner="$DOTFILES_DIR/scripts/pi-packages.mjs" managed="$PI_SRC/settings.json"
+    local extension="$PI_DIR/extensions/pi-lens-no-autoinstall.ts"
+    local plan action spec detail version major minor backed_up=0
+    local done_specs=()
+
+    case ",$AGENTS," in
+        *,pi,*) ;;
+        *) return 0 ;;
+    esac
+    echo "pi-config: $PI_DIR"
+
+    if [ "$UNINSTALL" = 1 ]; then
+        if [ -L "$extension" ] && ours "$(readlink "$extension")"; then
+            run rm "$extension"
+            report removed "$extension"
+            removed=$((removed + 1))
+        fi
+        report kept "Pi packages (see \`pi list\`; remove one with \`pi remove <source>\`)"
+        return
+    fi
+
+    command -v pi >/dev/null 2>&1 || { pi_unavailable "pi is not on PATH"; return; }
+    command -v node >/dev/null 2>&1 || { pi_unavailable "node is not on PATH"; return; }
+    version="$(pi --version 2>/dev/null </dev/null)" || version=""
+    IFS=. read -r major minor _ <<<"$version"
+    if ! [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || { [ "$major" -lt 2 ] && { [ "$major" -lt 1 ] || [ "$minor" -lt 2 ]; }; }; then
+        pi_unavailable "pi 1.2.0 or newer is needed, found '${version:-unknown}'"
+        return
+    fi
+    if ! plan="$(node "$planner" plan "$managed" "$PI_DIR")"; then
+        report failed "could not read the Pi settings"
+        failures=$((failures + 1))
+        return
+    fi
+
+    # Before the packages, so pi-lens never runs without it.
+    run mkdir -p "$PI_DIR/extensions"
+    link_entry "$PI_SRC/pi-lens-no-autoinstall.ts" "$extension"
+
+    while IFS=$'\t' read -r action spec detail; do
+        spec="${spec%$'\r'}" detail="${detail%$'\r'}"
+        case "$action" in
+            ok)
+                unchanged=$((unchanged + 1))
+                done_specs+=("$spec")
+                continue
+                ;;
+            dropped)
+                report unmanaged "$spec (no longer in dotfiles; kept, remove with \`pi remove $spec\`)"
+                continue
+                ;;
+            conflict)
+                if [ "$FORCE" != 1 ]; then
+                    report conflict "$spec (local settings have $detail; left alone)"
+                    conflicts=$((conflicts + 1))
+                    continue
+                fi
+                if [ "$backed_up" = 0 ]; then
+                    local backup
+                    backup="$PI_DIR/settings.json.bak.$(date +%Y%m%d%H%M%S)"
+                    run cp -p "$PI_DIR/settings.json" "$backup"
+                    report backup "$backup"
+                    backed_up=1
+                fi
+                # `pi install` replaces another version of the same npm package, but a different
+                # package or source has to be removed first.
+                case "$detail" in
+                    "${spec%@*}" | "${spec%@*}"@*) ;;
+                    *)
+                        if ! run pi remove "$detail" </dev/null; then
+                            report failed "pi remove $detail"
+                            failures=$((failures + 1))
+                            continue
+                        fi
+                        report removed "$detail"
+                        removed=$((removed + 1))
+                        ;;
+                esac
+                action=update
+                ;;
+        esac
+        [ -n "$action" ] || continue
+        if ! run pi install "$spec" </dev/null; then
+            report failed "pi install $spec (output above; re-run when fixed)"
+            failures=$((failures + 1))
+            continue
+        fi
+        done_specs+=("$spec")
+        if [ "$action" = update ]; then
+            report updated "$spec"
+            updated=$((updated + 1))
+        else
+            report installed "$spec"
+            installed=$((installed + 1))
+        fi
+    done <<<"$plan"
+
+    run node "$planner" record "$managed" "$PI_DIR" ${done_specs[@]+"${done_specs[@]}"}
+}
+
+# A new component is a function install_<name> (dashes as underscores) plus its name in the check below.
 install_skills() {
     local agent
     for agent in "${agent_list[@]}"; do
@@ -184,8 +303,8 @@ IFS=',' read -r -a component_list <<<"$COMPONENTS"
 IFS=',' read -r -a agent_list <<<"$AGENTS"
 for component in "${component_list[@]}"; do
     case "$component" in
-        skills) ;;
-        *) echo "unknown component: '$component' (available: skills)" >&2; exit 2 ;;
+        skills | pi-config) ;;
+        *) echo "unknown component: '$component' (available: skills, pi-config)" >&2; exit 2 ;;
     esac
 done
 for agent in "${agent_list[@]}"; do
@@ -195,14 +314,16 @@ for agent in "${agent_list[@]}"; do
     esac
 done
 for component in "${component_list[@]}"; do
-    "install_$component"
+    "install_${component//-/_}"
 done
 
 summary="installed $installed, updated $updated, unchanged $unchanged, removed $removed, conflicts $conflicts"
+[ "$failures" -gt 0 ] && summary="$summary, failed $failures"
 [ "$DRY_RUN" = 1 ] && summary="$summary (dry run, nothing changed)"
 echo "$summary"
 if [ "$conflicts" -gt 0 ]; then
     echo "Conflicting items were kept. Re-run with --force to replace them (a backup is kept)."
     [ "$STRICT" = 1 ] && exit 1
 fi
+[ "$failures" -eq 0 ] || exit 1
 exit 0

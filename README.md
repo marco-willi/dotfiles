@@ -9,7 +9,9 @@ git clone https://github.com/marco-willi/dotfiles.git ~/dotfiles
 ~/dotfiles/install.sh        # --help for options
 ```
 
-This symlinks the skills and leaves existing files alone. To update, `git pull` and run it again.
+This symlinks the skills and, where Pi is installed, adds my [Pi packages](agents/config/pi/README.md).
+Existing files and local settings are left alone. To update, `git pull` and run it again.
+`--components skills` or `--components pi-config` installs one of the two.
 Devcontainers get it through VS Code's `"dotfiles.repository": "marco-willi/dotfiles"` or the
 `post-create.sh` from [init-repo](agents/skills/init-repo/SKILL.md). On Windows, use WSL or a devcontainer.
 
@@ -25,6 +27,10 @@ Skills are instructions your agent follows, and some spend money or run remote c
 
 <!-- skills:end -->
 
+## Pi packages
+
+[agents/config/pi](agents/config/pi/README.md) declares the default Pi packages with pinned versions, lists optional ones, and documents prerequisites, secrets and troubleshooting.
+
 ## Tools
 
 External tools are installed on demand, see the [catalog](agents/tools/README.md).
@@ -39,8 +45,10 @@ python scripts/validate.py
 bash scripts/test-install.sh           # Linux/macOS
 ```
 
+After changing the Pi packages, see [agents/config/pi](agents/config/pi/README.md#change-update-and-pin).
+
 `install.sh` must stay at the root, executable and non-interactive: devcontainers depend on it.
-Conventional dotfiles would go in `config/`, agent settings in `agents/config/`.
+Conventional dotfiles would go in `config/`, agent settings in `agents/config/<agent>/`.
 
 ## License
 
