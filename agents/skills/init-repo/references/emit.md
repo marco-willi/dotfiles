@@ -12,6 +12,7 @@ Apply the sections in order. Template paths are relative to `../templates/`.
 | `<author>` / `<email>` | always substitute, see below |
 | `<python-interpreter>` | `python` container: `/workspace/.venv/bin/python` (env `uv`) or `/usr/local/bin/python` (env `none`) |
 | `<python-version>` | `requires-python` lower bound: `3.14` (`python` container) or `3.13` (`agents`) |
+| `<knowledge-policy>` | instructions file only: the whole of [policy.md](../../memory/references/policy.md), verbatim |
 | `<env-setup-command>` | instructions file only: `uv sync` (env `uv`) or `none — no Python project yet (python3 + uv available; start one with uv init)` |
 
 **Author and email.** hatchling parses the email as an RFC 5322 address, so a literal `<email>`
@@ -51,11 +52,13 @@ section, since those folders aren't created.
 
 ## Agent instructions file
 
-Render `shared/AGENTS.md` and write it to:
-- `claude`: `.claude/CLAUDE.md`
-- `pi`: `AGENTS.md`
-- `both` (always for `agents`): `AGENTS.md`, plus `.claude/CLAUDE.md` containing only
-  `@../AGENTS.md` (pi doesn't read `.claude/`; Claude Code follows the import).
+Render `shared/AGENTS.md` to `AGENTS.md`, the one place for project instructions, for every agent
+choice. With `claude` or `both` (always for `agents`) also write `.claude/CLAUDE.md` containing only
+`@../AGENTS.md` (Claude Code follows the import).
+
+If the repository already has an `AGENTS.md` or a `CLAUDE.md`, don't overwrite or move it: show what
+you would add and ask. Don't create `.dev/`, handover files, decision logs or docs folders: they
+appear when first needed.
 
 ## Agent CLI (`python` container)
 

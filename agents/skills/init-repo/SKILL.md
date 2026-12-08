@@ -60,7 +60,7 @@ Configuration
 Files to create
   .devcontainer/  Dockerfile  devcontainer.json  post-create.sh  post-start.sh  setup-env.sh
   pyproject.toml  .gitignore  .gitattributes  .pre-commit-config.yaml  .env.example  Makefile
-  .claude/CLAUDE.md (claude/both)   AGENTS.md (pi/both)
+  AGENTS.md   .claude/CLAUDE.md (claude/both, imports AGENTS.md)
   scripts/lambda/  scripts/vast/    (file lists from the delegated skills)
   reports/report.qmd                (Quarto)
   src/my_project/__init__.py  tests/  data/  logs/  notebooks/00-xy-example-notebook.ipynb  (env uv)

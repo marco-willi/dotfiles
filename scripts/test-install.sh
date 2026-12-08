@@ -159,6 +159,48 @@ cmp -s "$prompt" "$REPO/agents/config/pi/APPEND_SYSTEM.md" && [ -L "$prompt" ] |
 [ ! -e "$PI_CODING_AGENT_DIR/SYSTEM.md" ] && [ ! -e "$HOME/.claude" ] || fail "unexpected files"
 unset PI_CODING_AGENT_DIR
 
+# instructions: one policy file linked for both agents, user files untouched
+policy="$REPO/agents/skills/memory/references/policy.md"
+new_home instructions
+mkdir -p "$HOME/.claude"
+echo mine > "$HOME/.claude/CLAUDE.md"
+"$REPO/install.sh" --components instructions --dry-run >/dev/null
+[ ! -e "$HOME/.claude/rules" ] && [ ! -e "$HOME/.pi" ] || fail "--dry-run created instructions"
+out=$("$REPO/install.sh" --components instructions)
+expect "$out" "installed 2, updated 0, unchanged 0, removed 0, conflicts 0"
+for link in "$HOME/.claude/rules/persistent-knowledge.md" "$HOME/.pi/agent/AGENTS.md"; do
+    [ -L "$link" ] && cmp -s "$link" "$policy" || fail "policy not linked at $link"
+done
+[ "$(cat "$HOME/.claude/CLAUDE.md")" = mine ] || fail "CLAUDE.md changed"
+out=$("$REPO/install.sh" --components instructions)
+expect "$out" "installed 0, updated 0, unchanged 2, removed 0, conflicts 0"
+out=$("$REPO/install.sh" --components instructions --uninstall)
+expect "$out" "removed 2"
+
+# custom directories, an existing Pi AGENTS.md, and another Pi context file
+new_home instructions-conflict
+export PI_CODING_AGENT_DIR="$HOME/custom-pi" CLAUDE_CONFIG_DIR="$HOME/custom-claude"
+mkdir -p "$PI_CODING_AGENT_DIR"
+echo mine > "$PI_CODING_AGENT_DIR/AGENTS.md"
+out=$("$REPO/install.sh" --components instructions)
+expect "$out" "installed 1, updated 0, unchanged 0, removed 0, conflicts 1"
+[ -L "$CLAUDE_CONFIG_DIR/rules/persistent-knowledge.md" ] || fail "custom CLAUDE_CONFIG_DIR ignored"
+[ "$(cat "$PI_CODING_AGENT_DIR/AGENTS.md")" = mine ] || fail "user AGENTS.md overwritten"
+"$REPO/install.sh" --components instructions --force >/dev/null
+[ -L "$PI_CODING_AGENT_DIR/AGENTS.md" ] || fail "--force did not link AGENTS.md"
+[ "$(cat "$PI_CODING_AGENT_DIR"/AGENTS.md.bak.*)" = mine ] || fail "no AGENTS.md backup"
+rm "$PI_CODING_AGENT_DIR/AGENTS.md"
+echo mine > "$PI_CODING_AGENT_DIR/CLAUDE.md"
+out=$("$REPO/install.sh" --components instructions --agents pi --force)
+expect "$out" "installed 0, updated 0, unchanged 0, removed 0, conflicts 1"
+[ ! -e "$PI_CODING_AGENT_DIR/AGENTS.md" ] || fail "AGENTS.md added next to the user's CLAUDE.md"
+unset PI_CODING_AGENT_DIR CLAUDE_CONFIG_DIR
+
+# the default run installs skills and instructions
+new_home default
+out=$("$REPO/install.sh" --agents claude)
+expect "$out" "installed $((n_skills + 1)), updated 0"
+
 new_home pi-excluded
 "$REPO/install.sh" --agents claude >/dev/null
 [ ! -e "$HOME/.pi" ] || fail "--agents claude touched pi"

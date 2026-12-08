@@ -19,3 +19,5 @@
 ## Conventions
 
 (Add project-specific conventions, rules, and context here as the project grows.)
+
+<knowledge-policy>

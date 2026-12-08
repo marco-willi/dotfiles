@@ -1,6 +1,7 @@
 #!/bin/bash
 # Provision this environment from the repo. Each component installs independently:
 #   skills      links agents/skills into the user's coding agents
+#   instructions  links the persistent-knowledge policy as global instructions of those agents
 #   pi-config   installs the Pi packages declared in agents/config/pi/settings.json and links
 #               Pi's APPEND_SYSTEM.md
 #
@@ -13,8 +14,8 @@ usage() {
 Usage: install.sh [options]
 
   --components LIST
-                  comma-separated components to install: skills, pi-config
-                  (default: $DOTFILES_COMPONENTS, else skills,pi-config; by default
+                  comma-separated components to install: skills, instructions, pi-config
+                  (default: $DOTFILES_COMPONENTS, else all three; by default
                   pi-config is skipped when pi is not installed)
   --agents LIST   comma-separated agents to configure: claude, pi
                   (default: $DOTFILES_AGENTS, else claude,pi)
@@ -26,12 +27,13 @@ Usage: install.sh [options]
   -h, --help      show this help
 
 Directories: ~/.claude/skills (or $CLAUDE_CONFIG_DIR/skills),
-~/.pi/agent/skills (or $PI_CODING_AGENT_DIR/skills). Pi settings: ~/.pi/agent/settings.json
+~/.pi/agent/skills (or $PI_CODING_AGENT_DIR/skills). Instructions: rules/persistent-knowledge.md
+in the Claude directory, AGENTS.md in the Pi directory. Pi settings: ~/.pi/agent/settings.json
 (or $PI_CODING_AGENT_DIR/settings.json).
 EOF
 }
 
-COMPONENTS="${DOTFILES_COMPONENTS:-skills,pi-config}"
+COMPONENTS="${DOTFILES_COMPONENTS:-skills,instructions,pi-config}"
 # Whether the components were asked for: only then is a missing prerequisite an error.
 EXPLICIT="${DOTFILES_COMPONENTS:+1}"
 AGENTS="${DOTFILES_AGENTS:-claude,pi}"
@@ -181,6 +183,46 @@ install_agent_skills() {
     done
 }
 
+# One policy file for all agents. Claude Code loads every file in rules/, so CLAUDE.md is untouched.
+# Pi has a single global context file, so an existing one of the user's is a conflict.
+install_instructions() {
+    local src="$SKILLS_SRC/memory/references/policy.md" agent dest other
+    for agent in "${agent_list[@]}"; do
+        case "$agent" in
+            claude) dest="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/rules/persistent-knowledge.md" ;;
+            pi) dest="$PI_DIR/AGENTS.md" ;;
+        esac
+        echo "instructions ($agent): $dest"
+
+        if [ "$UNINSTALL" = 1 ]; then
+            if [ -L "$dest" ] && ours "$(readlink "$dest")"; then
+                run rm "$dest"
+                report removed "$dest"
+                removed=$((removed + 1))
+            fi
+            continue
+        fi
+        # Pi also reads these names; adding AGENTS.md next to one could hide it, even with --force.
+        if [ "$agent" = pi ] && ! { [ -L "$dest" ] && ours "$(readlink "$dest")"; }; then
+            for other in AGENTS.override.md CLAUDE.md CLAUDE.MD AGENTS.MD; do
+                [ -e "$PI_DIR/$other" ] || continue
+                # On a case-insensitive filesystem AGENTS.MD is AGENTS.md, handled below.
+                [ "$PI_DIR/$other" -ef "$dest" ] && continue
+                report conflict "$PI_DIR/$other (your instructions; add $src to it yourself)"
+                conflicts=$((conflicts + 1))
+                continue 2
+            done
+        fi
+        run mkdir -p "$(dirname "$dest")"
+        # Pi's backup stays in its directory, as for APPEND_SYSTEM.md.
+        if [ "$agent" = pi ]; then
+            link_entry "$src" "$dest" "$PI_DIR"
+        else
+            link_entry "$src" "$dest"
+        fi
+    done
+}
+
 # A prerequisite of pi-config is missing: an error if the component was asked for, else a skip.
 pi_unavailable() {
     if [ -n "$EXPLICIT" ]; then
@@ -309,8 +351,8 @@ IFS=',' read -r -a component_list <<<"$COMPONENTS"
 IFS=',' read -r -a agent_list <<<"$AGENTS"
 for component in "${component_list[@]}"; do
     case "$component" in
-        skills | pi-config) ;;
-        *) echo "unknown component: '$component' (available: skills, pi-config)" >&2; exit 2 ;;
+        skills | instructions | pi-config) ;;
+        *) echo "unknown component: '$component' (available: skills, instructions, pi-config)" >&2; exit 2 ;;
     esac
 done
 for agent in "${agent_list[@]}"; do

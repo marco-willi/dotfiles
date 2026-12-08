@@ -32,7 +32,7 @@ All are MIT licensed, Plannotator MIT or Apache-2.0.
 ## Install
 
 ```bash
-~/dotfiles/install.sh                          # skills and Pi packages
+~/dotfiles/install.sh                          # skills, global instructions and Pi packages
 ~/dotfiles/install.sh --components pi-config   # Pi packages only
 ~/dotfiles/install.sh --dry-run                # show what would change
 ```

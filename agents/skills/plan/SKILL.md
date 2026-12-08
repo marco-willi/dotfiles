@@ -87,6 +87,19 @@ Status values in the plan header:
 
 Update the status as work progresses (e.g. set `Active` when implementation starts).
 
+## Keeping an active plan resumable
+
+A session can end at any moment, so an active plan should be enough for another agent to continue,
+without a handover. Keep its `## Progress` section current: mark steps `[x]` done, `[>]` in progress
+(say what remains), `[ ]` pending or `[!]` blocked (say why), and always name the next action.
+
+Update it at meaningful milestones: after a substantial step, after the user approves an important
+decision, before launching expensive or long-running work, after important results, and on hitting
+a blocker. Note or link accepted decisions and relevant validation results there. Overwrite outdated
+lines: it shows where the work stands, not a log of sessions.
+
+For small tasks, ticking the steps is enough, or nothing at all if the work finishes in one go.
+
 ## Archiving a plan
 
 Archive when the user asks ("archive plan 3", "close the auth plan") or offer to when all steps of a plan are done.
@@ -120,6 +133,18 @@ What are we trying to achieve? Keep this to 2-3 sentences. Focus on the outcome,
 ## Context
 
 Brief background on why this work is needed. Reference specific files, issues, or conversations if relevant. This section helps someone picking up the plan later understand the motivation.
+
+## Progress
+
+<!-- Add when implementation starts; omit for trivial plans. -->
+
+- [x] Step 1: <name> — <validation result, if relevant>
+- [>] Step 2: <name> — remaining: <what is left>
+- [ ] Step 3: <name>
+
+**Next:** <the next concrete action>
+**Blockers:** <omit if none>
+**Decisions:** <accepted decisions or links to where they are recorded; omit if none>
 
 ## Steps
 
