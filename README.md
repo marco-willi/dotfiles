@@ -9,14 +9,12 @@ git clone https://github.com/marco-willi/dotfiles.git ~/dotfiles
 ~/dotfiles/install.sh        # --help for options
 ```
 
-This symlinks the skills, links the [knowledge policy](agents/skills/memory/references/policy.md) as global
-instructions and, where Pi is installed, adds my [Pi packages and preferences](agents/config/pi/README.md).
-Existing files and local settings are left alone. To update, `git pull` and run it again.
-`--components skills,instructions,pi-config` selects parts.
-Devcontainers get it through VS Code's `"dotfiles.repository": "marco-willi/dotfiles"` or the
-`post-create.sh` from [init-repo](agents/skills/init-repo/SKILL.md). On Windows, use WSL or a devcontainer.
+This symlinks the skills, links the [knowledge policy](agents/skills/memory/references/policy.md) as global instructions and, where Pi is installed, adds [Pi packages and preferences](agents/config/pi/README.md).
 
-Skills are instructions your agent follows, and some spend money or run remote commands: read them before use.
+Existing files and local settings are left alone. To update, `git pull` and run it again. `--components skills,instructions,pi-config` selects parts.
+
+Devcontainers get it through VS Code's `"dotfiles.repository": "marco-willi/dotfiles"` or the `post-create.sh` from [init-repo](agents/skills/init-repo/SKILL.md). 
+
 
 ## Skills
 
@@ -28,46 +26,6 @@ Skills are instructions your agent follows, and some spend money or run remote c
 
 <!-- skills:end -->
 
-## Continuity between agents and sessions
-
-The project repository holds knowledge and working state; native memory and session histories are
-caches. Native memory can stay on, but must not be the only place for anything important.
-
-| Skill | Role |
-| --- | --- |
-| [plan](agents/skills/plan/SKILL.md) | intended work and progress, `.dev/plans/`, kept current at milestones |
-| [memory](agents/skills/memory/SKILL.md) | durable knowledge in the project's own documents: capture, consolidate, audit |
-| [handover](agents/skills/handover/SKILL.md) | the current working state, replaced each time, `.dev/HANDOVER.md` |
-| [takeover](agents/skills/takeover/SKILL.md) | rebuild that state, check it against git, continue |
-
-To switch agents, say "prepare a handover" in one and "take over the previous session" in the other:
-
-```text
-Claude Code:  work on the active plan, persist knowledge as it emerges,
-              update the plan at milestones, prepare a handover
-Pi:           take over, verify the actual repository state, continue,
-              update the plan and shared knowledge
-Claude Code:  take over, continue or review
-```
-
-**No handover** (usage limit, crash)? Say "take over" anyway: it works from the active plan, git
-status and diffs, commits, logs and, if accessible, the old session's history.
-
-**Policy delivery.** The `instructions` component links one
-[policy file](agents/skills/memory/references/policy.md) to `~/.claude/rules/persistent-knowledge.md`
-(your `CLAUDE.md` is untouched) and `~/.pi/agent/AGENTS.md`. Pi has only that one global file, so if
-you already have instructions there, they are kept and reported: add the policy to them yourself.
-Projects created with `init-repo` also carry a copy in their `AGENTS.md`.
-
-**Limitations**
-
-- Following the policy and picking a skill is up to the model; nothing runs automatically (no hooks).
-- Consolidation reads only files accessible from the current environment: not another machine, host
-  versus devcontainer, or cloud sessions.
-- Memory and session paths and formats are internal to each agent and may change. Claude Code
-  deletes transcripts after 30 days by default.
-- Handovers and uncommitted changes don't travel to another clone unless you commit them.
-- Two agents working in the same working tree at once is not coordinated.
 
 ## Pi packages
 
