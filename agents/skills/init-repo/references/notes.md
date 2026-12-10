@@ -12,6 +12,6 @@ open VS Code → Command Palette → **Dev Containers: Reopen in Container**.
 | container `agents` | Claude Code and pi are baked into the image (rebuild to update). Logins persist in the `<project-name>-claude-config` / `<project-name>-pi-config` volumes (delete them to log out). The `node` user has passwordless `sudo` so agents can `apt-get install` tools. |
 | environment `none` | No Python project yet: start one inside the container with `uv init`. |
 | `pre-commit` | `setup-env.sh` runs `pre-commit install` automatically. |
-| `lambda` / `vast` | The access setup from the delegated skill's Step 4 (vast: `references/setup.md`), plus the agent-forwarding host setup from `ssh.md` (that's how `ssh` to the box authenticates from inside the container). |
+| `lambda` / `vast` | The access setup from the delegated skill's Step 4 (vast: `../../vastai-gpu/references/setup.md`), plus the agent-forwarding host setup from `ssh.md` (that's how `ssh` to the box authenticates from inside the container). |
 | Quarto | Preview with `quarto preview reports/report.qmd` (port 4200, auto-forwarded); render with `make report` (if `makefile`) or `quarto render reports/report.qmd`. Adding the feature to an existing container needs a rebuild, not a restart. |
 | `ssh-mount` | It copies **private keys** into the container filesystem, readable by anything running in it; agent forwarding never does that. The container won't start if the host has no `~/.ssh`. |

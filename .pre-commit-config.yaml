@@ -1,0 +1,13 @@
+# Local checks before a commit; CI (.github/workflows/validate.yml) runs the same validator.
+# Set up once per clone: pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: validate
+        name: repository integrity (scripts/validate.py)
+        # Checks the whole repo (links, skill/tool references, README catalog), so it gets no
+        # file names; it runs when a file it reads changes.
+        entry: python scripts/validate.py
+        language: python
+        pass_filenames: false
+        files: ^(README\.md|agents/|scripts/validate\.py$)

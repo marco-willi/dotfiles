@@ -45,6 +45,9 @@ python scripts/validate.py
 bash scripts/test-install.sh           # Linux/macOS
 ```
 
+`pre-commit install` (once per clone) runs `scripts/validate.py` before each commit that touches
+`README.md`, `agents/` or the validator.
+
 After changing the Pi packages, see [agents/config/pi](agents/config/pi/README.md#change-update-and-pin).
 
 `install.sh` must stay at the root, executable and non-interactive: devcontainers depend on it.
