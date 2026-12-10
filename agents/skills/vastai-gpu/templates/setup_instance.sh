@@ -1,18 +1,25 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # Rent a vast.ai offer and wait until it is reachable over SSH (LOCAL, PAID)
 #
 # Usage: ./scripts/vast/setup_instance.sh <offer-id>      # offer ids from list_offers.sh
+# Usually called by prepare.sh, which adds the remaining checks, the sync and the env setup.
 #
 # The container gets no environment variables or secrets from us (no --env, no onstart secrets).
 # vast.ai itself injects CONTAINER_ID and a per-instance CONTAINER_API_KEY, which run_capped.sh
 # uses to destroy the box. Your SSH public key must be on the account before creating the
 # instance (vastai create ssh-key "$(cat ~/.ssh/id_ed25519.pub)").
 #
-# If the new box never becomes usable (not running after 15 min, no SSH after 5 min, GPU power
-# limit below VAST_MIN_POWER_FRAC x default, GPU load test failed, tool install fails), it is
-# destroyed right away: nothing is on it yet, and it bills. VAST_KEEP_FAILED=1 keeps it for
-# debugging (it keeps billing). The load test (gpu_check.py) runs here only if the image already
-# has torch; otherwise at the end of remote.sh setup.
+# Steps and deadlines; a failure destroys the box (nothing is on it yet) and, except for `price`,
+# goes into the host record (hosts.py):
+#   price  VAST_MAX_HOURLY_USD (optional): the rented price is above the ceiling
+#   start  not running after VAST_START_SECS (900), or went to exited/offline/stopped
+#   ssh    no SSH after VAST_SSH_SECS (300)
+#   power  nvidia-smi power.limit < VAST_MIN_POWER_FRAC (0.85) x power.default_limit
+#   burn   gpu_check.py load test failed (only if the image has torch; else prepare.sh runs it)
+#   tools  apt install rsync/tmux/curl/git not done within VAST_TOOLS_SECS (600)
+# VAST_KEEP_FAILED=1 keeps a failed box for debugging (it keeps billing).
+# Other instances on the account: asks on a terminal, else needs FORCE=1 (README "Two boxes").
 
 set -e
 
@@ -23,20 +30,7 @@ OFFER="${1:?usage: $0 <offer-id> (see list_offers.sh)}"
 IMAGE="${VAST_IMAGE:-pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel}"
 DISK="${VAST_DISK_GB:-60}"
 
-EXISTING=$(vast show instances --raw | python3 -c "$vast_rows_py
-for r in rows:
-    print(r['id'], r.get('label'), r.get('actual_status'), r.get('gpu_name'), r.get('dph_total'))")
-if [[ -n "$EXISTING" ]]; then
-    echo "Existing instances (billing):"
-    echo "$EXISTING"
-    if [[ -t 0 ]]; then
-        read -rp "Create another one? (y/N): " confirm
-        [[ "$confirm" =~ ^[Yy]$ ]] || exit 0
-    elif [[ "${FORCE:-}" != "1" ]]; then
-        echo "ERROR: instances exist and there is no terminal to confirm at (FORCE=1 to override)" >&2
-        exit 1
-    fi
-fi
+vast_guard_existing || exit 1
 
 echo "Creating instance from offer $OFFER (image $IMAGE, disk $DISK GB) ..."
 # --cancel-unavail: fail instead of leaving a stopped (storage-billing) instance behind.
@@ -47,60 +41,63 @@ ID=$(echo "$RESP" | python3 -c "import sys, json; print(json.load(sys.stdin).get
 echo "$ID" >"$_VAST_ID_CACHE"
 # shellcheck disable=SC2034  # read by vast_id in _common.sh
 VAST_INSTANCE_ID="$ID"   # this run's instance, even if others carry the same label
+vast_event launched "$ID" "$OFFER"
 
 READY=false
+STEP=start
+DETAIL=""
 on_exit() {
-    $READY && return
-    if [[ "${VAST_KEEP_FAILED:-}" == "1" ]]; then
-        echo "Setup failed; VAST_KEEP_FAILED=1, so instance $ID is kept - it is billing." >&2
-        echo "Destroy it: ./scripts/vast/terminate_instance.sh $ID" >&2
-        return
-    fi
-    echo "Setup failed: destroying instance $ID (nothing on it yet) ..." >&2
-    if vast destroy instance "$ID" -y >/dev/null; then
-        rm -f "$_VAST_ID_CACHE"
-        echo "Destroyed $ID." >&2
-    else
-        echo "ERROR: destroy failed - run ./scripts/vast/terminate_instance.sh $ID now" >&2
-    fi
+    $READY || vast_destroy_failed "$ID" "$STEP" "$DETAIL" || true
 }
 trap on_exit EXIT
+trap 'DETAIL="interrupted"; exit 130' INT TERM HUP
+fail() {
+    DETAIL="$1"
+    echo "ERROR: $1" >&2
+    exit 1
+}
+
 if [[ -n "${VAST_MAX_HOURLY_USD:-}" ]]; then
+    STEP=price
     DPH=$(vast_field "$ID" "i.get('dph_total')")
     if [[ -z "$DPH" ]] || ! awk -v p="$DPH" -v m="$VAST_MAX_HOURLY_USD" 'BEGIN { exit !(p <= m) }'; then
-        echo "ERROR: price ${DPH:-unknown} USD/h is not within VAST_MAX_HOURLY_USD=$VAST_MAX_HOURLY_USD" >&2
-        exit 1
+        fail "price ${DPH:-unknown} USD/h is not within VAST_MAX_HOURLY_USD=$VAST_MAX_HOURLY_USD"
     fi
 fi
-echo "Instance $ID created; waiting for it to run (image pull can take minutes) ..."
 
+STEP=start
+START_SECS="${VAST_START_SECS:-900}"
+echo "Instance $ID created; waiting up to ${START_SECS} s for it to run (image pull can take minutes) ..."
 STATUS=unknown
-for i in {1..90}; do
+T0=$(date +%s)
+while true; do
     STATUS=$(vast_field "$ID" "i.get('actual_status')" 2>/dev/null || echo unknown)
-    echo "  status: $STATUS ($i/90)"
+    echo "  status: $STATUS ($(($(date +%s) - T0)) s)"
     case "$STATUS" in
         running) break ;;
-        exited | offline | stopped)
-            echo "ERROR: instance went to '$STATUS' instead of running (host or image problem)" >&2
-            exit 1 ;;
+        exited | offline | stopped) fail "instance went to '$STATUS' instead of running (host or image problem)" ;;
     esac
+    (($(date +%s) - T0 < START_SECS)) || fail "not running after ${START_SECS} s"
     sleep 10
 done
-[[ "$STATUS" == "running" ]] || { echo "ERROR: not running after 15 min" >&2; exit 1; }
 
+STEP=ssh
+SSH_SECS="${VAST_SSH_SECS:-300}"
 vast_ssh_target
 REACHABLE=false
-for i in {1..30}; do
+T0=$(date +%s)
+while (($(date +%s) - T0 < SSH_SECS)); do
     if ssh "${SSH_OPTS[@]}" -o ConnectTimeout=10 "$VAST_USER@$VAST_HOST" true 2>/dev/null; then
         REACHABLE=true
         break
     fi
     sleep 10
 done
-$REACHABLE || { echo "ERROR: no SSH after 5 min (key added after create? wrong key?)" >&2; exit 1; }
+$REACHABLE || fail "no SSH after ${SSH_SECS} s (key added after create? wrong key?)"
 
 # Capped/throttled GPUs rent at full price but can train at half speed. Check before installing
 # anything (seconds): the power limit now, the load test too if the image already has torch.
+STEP=power
 echo "Checking GPU power limits ..."
 ssh "${SSH_OPTS[@]}" "$VAST_USER@$VAST_HOST" nvidia-smi \
     --query-gpu=index,name,power.limit,power.default_limit,power.max_limit,clocks.max.sm \
@@ -120,28 +117,32 @@ for line in sys.stdin:
         bad = True
 if not seen:
     print('  nvidia-smi returned nothing, check skipped')
-sys.exit(3 if bad else 0)" || { echo "ERROR: power-capped GPU" >&2; exit 1; }
+sys.exit(3 if bad else 0)" || fail "power-capped GPU"
 
+STEP=burn
 GPU_CHECK="$(dirname "${BASH_SOURCE[0]}")/gpu_check.py"
 if ssh "${SSH_OPTS[@]}" "$VAST_USER@$VAST_HOST" 'python3 -c "import torch"' 2>/dev/null; then
     rc=0
+    # shellcheck disable=SC2029  # meant to expand here
     ssh "${SSH_OPTS[@]}" "$VAST_USER@$VAST_HOST" \
         "python3 - --secs ${VAST_GPU_CHECK_SECS:-45} --min-tflops ${VAST_MIN_TFLOPS:-0}" <"$GPU_CHECK" || rc=$?
-    [[ $rc == 3 ]] && { echo "ERROR: GPU failed the load test (throttled or slow)" >&2; exit 1; }
-    [[ $rc != 0 ]] && echo "WARNING: GPU load test could not run (rc $rc); remote.sh setup runs it again"
+    [[ $rc == 3 ]] && fail "GPU failed the load test (throttled or slow)"
+    [[ $rc != 0 ]] && echo "WARNING: GPU load test could not run (rc $rc); prepare.sh runs it again"
 else
-    echo "No torch in the image yet: the GPU load test runs at the end of remote.sh setup."
+    echo "No torch in the image yet: the GPU load test runs in prepare.sh after the env setup."
 fi
 
+STEP=tools
 echo "Installing rsync/tmux/curl/git on the box ..."
 # ~/.no_auto_tmux: vast.ai otherwise opens tmux on every interactive login (tmux inside tmux).
-ssh "${SSH_OPTS[@]}" "$VAST_USER@$VAST_HOST" \
+timeout "${VAST_TOOLS_SECS:-600}" ssh "${SSH_OPTS[@]}" "$VAST_USER@$VAST_HOST" \
     'touch ~/.no_auto_tmux
      command -v rsync >/dev/null && command -v tmux >/dev/null && command -v curl >/dev/null && command -v git >/dev/null ||
-     (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync tmux curl git >/dev/null)'
+     (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync tmux curl git >/dev/null)' ||
+    fail "tool install failed or took over ${VAST_TOOLS_SECS:-600} s (slow package mirror?)"
 
 READY=true
 PRICE=$(vast_field "$ID" "round(i.get('dph_total') or 0, 3)")
 echo ""
 echo "Instance $ID ready: ssh -p $VAST_PORT $VAST_USER@$VAST_HOST  (\$$PRICE/h)"
-echo "Next: ./scripts/vast/sync_up.sh   |   stop paying: ./scripts/vast/terminate_instance.sh"
+echo "Next: ./scripts/vast/prepare.sh   |   stop paying: ./scripts/vast/terminate_instance.sh $ID"

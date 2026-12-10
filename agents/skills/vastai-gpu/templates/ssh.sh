@@ -1,4 +1,5 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # SSH into the vast.ai box (optionally run a command there). Agent forwarding is off.
 #
 # Usage:

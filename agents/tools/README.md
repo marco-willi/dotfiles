@@ -9,6 +9,7 @@ Pi packages are not listed here: see [agents/config/pi](../config/pi/README.md#o
 | Tool | Kind | Use when |
 | --- | --- | --- |
 | [archify](archify/TOOL.md) | skill | the user wants an interactive diagram or explainer of a system, plan or codebase |
+| [diagram-design](diagram-design/TOOL.md) | skill | alternative to archify: polished static diagrams and charts in a brand style, or redrawing Mermaid, draw.io, Excalidraw or PlantUML |
 | [rtk](rtk/TOOL.md) | cli | the user wants to cut token usage by compressing verbose command output (git, tests, linters) |
 
 ## Entry layout

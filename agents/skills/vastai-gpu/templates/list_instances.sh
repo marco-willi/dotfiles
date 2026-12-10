@@ -1,4 +1,5 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # List this account's vast.ai instances (LOCAL, read-only). Everything listed is billing,
 # including stopped instances (storage).
 

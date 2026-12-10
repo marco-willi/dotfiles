@@ -16,6 +16,7 @@ skills: `archify` and `archify-pr`.
 
 **Reach for it when** the user wants a diagram or visual explainer of a system, plan or codebase,
 or a diagram for a pull request.
+For static, brand-styled figures there is [diagram-design](../diagram-design/TOOL.md).
 
 ## Local notes (apply on top of the live source)
 

@@ -1,4 +1,5 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # Push the project code (and optionally input data) to the vast.ai box (LOCAL). Never sends .env.
 #
 # Usage: ./scripts/vast/sync_up.sh
@@ -9,6 +10,8 @@
 #          falls back to rsync's .gitignore filter. Submodule contents are not sent.
 # Data:    paths listed in scripts/vast/box-data.txt (if it exists), so the box needs no credentials
 #          to fetch its inputs. Not filtered: you listed them on purpose.
+#          Multi-GB files: a local rsync can fail with "Cannot allocate memory"; check local memory,
+#          or push them first with their own time limit (prepare.sh's sync step allows VAST_SYNC_SECS).
 # Secrets: only the keys named in VAST_BOX_ENV_KEYS (comma-separated, default none) are written to
 #          ~/<remote-dir>/.env.box. The host can read them: use scoped, short-lived tokens.
 

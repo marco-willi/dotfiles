@@ -42,7 +42,7 @@ Follow `choices.md`. Ask in two rounds:
 2. Dependency groups, starting from a preset (environment `uv` only).
 
 If `lambda` or `vast` is selected, also collect the delegated skill's remaining questions
-(`../lambda-gpu/`, `../vastai-gpu/`) before Step 2.
+(`../lambda-gpu/`, `../vastai-gpu/references/setup.md`) before Step 2.
 
 ## Step 2: Confirm
 

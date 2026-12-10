@@ -1,5 +1,6 @@
 
 ##### VAST.AI GPU BOX (no secrets on the box: scripts/vast/README.md)
+# vastai-gpu skill template v2
 
 VAST_DIR := scripts/vast
 
@@ -14,6 +15,14 @@ vast-list: ## List this account's vast.ai instances (all of them bill)
 .PHONY: vast-up
 vast-up: ## Rent a vast.ai offer: make vast-up OFFER=<id> (paid)
 	@$(VAST_DIR)/setup_instance.sh $(OFFER)
+
+.PHONY: vast-prepare
+vast-prepare: ## Rent offers in order until one is prepared: make vast-prepare OFFERS="<id> <id>" TRIES=<n> USD=<x> (paid)
+	@$(VAST_DIR)/prepare.sh $(OFFERS) $(if $(TRIES),--max-tries $(TRIES)) $(if $(USD),--max-usd $(USD))
+
+.PHONY: vast-hosts
+vast-hosts: ## Show blocked and known-good vast.ai machines/hosts (host record)
+	@python3 $(VAST_DIR)/hosts.py show
 
 .PHONY: vast-ssh
 vast-ssh: ## SSH into the vast.ai instance
@@ -35,6 +44,10 @@ vast-run: ## Start a capped job on the box: make vast-run HOURS=<H> CMD="python 
 .PHONY: vast-log
 vast-log: ## Tail the newest job log on the box
 	@$(VAST_DIR)/remote.sh log
+
+.PHONY: vast-gpu
+vast-gpu: ## Check the GPU clocks under the running job (throttling)
+	@$(VAST_DIR)/remote.sh gpu
 
 .PHONY: vast-collect
 vast-collect: ## Wait for the capped job, pull results, destroy the box: make vast-collect HOURS=<H>

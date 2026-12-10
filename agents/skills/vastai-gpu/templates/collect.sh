@@ -1,4 +1,5 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # Wait for the capped job on the vast.ai box, pull its results, then destroy the box (LOCAL)
 #
 # Usage:
@@ -7,7 +8,13 @@
 #
 # Pulls <results-dir>/ (VAST_RESULTS_DIR) into the local repo, touches .pulled on the box (so
 # run_capped.sh stops waiting) and destroys the instance from here as well. Polls every VAST_POLL_S
-# seconds (default 300). Keep it running for the whole job (local tmux, or a background task).
+# seconds (default 300). Start it right after `remote.sh job`, in the background (local tmux, or a
+# background task), and keep it running for the whole job: the box destroys itself after the job,
+# so "tmux session gone" or "SSH fails" never means "done, pull later".
+#
+# Snapshots: every VAST_SNAPSHOT_MIN minutes (default 30, 0 = off) it also pulls what exists, since
+# hosts can die mid-job without an error. If the job log already shows final results, pull at once
+# with --now rather than waiting for the marker.
 #
 # Local backstop for the cost cap, independent of the box: pass the same --max-hours as
 # run_capped.sh (default 6). If no .job-done shows up within H hours + VAST_COLLECT_MARGIN_MIN
@@ -32,6 +39,8 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 POLL="${VAST_POLL_S:-300}"
+SNAP_S=$((${VAST_SNAPSHOT_MIN:-30} * 60))
+LAST_SNAP=$(date +%s)
 MARGIN_MIN="${VAST_COLLECT_MARGIN_MIN:-30}"
 DEADLINE=$(python3 -c "import time; print(int(time.time() + $MAX_HOURS * 3600 + $MARGIN_MIN * 60))")
 
@@ -64,12 +73,16 @@ print(any(str(r['id']) == '$ID' for r in rows))") || return 2
 }
 
 destroy() {
-    echo "Destroying instance $ID ..."
+    local cost
+    cost=$(vast_cost "$ID" 2>/dev/null) || cost="?"
+    echo "Destroying instance $ID (cost ~\$$cost) ..."
     if ! vast destroy instance "$ID" -y; then
         echo "ERROR: destroy failed - instance $ID may still be billing. Run: ./scripts/vast/terminate_instance.sh $ID" >&2
         exit 1
     fi
-    rm -f "$_VAST_ID_CACHE"
+    [[ "$(cat "$_VAST_ID_CACHE" 2>/dev/null)" == "$ID" ]] && rm -f "$_VAST_ID_CACHE"
+    vast_event destroyed "$ID" "${1:-collected}"
+    return 0
 }
 
 if $NOW; then
@@ -92,14 +105,21 @@ while true; do
 
     if [[ "$STATE" == "running" ]]; then
         FAILS=0
+        if ((SNAP_S > 0 && $(date +%s) - LAST_SNAP >= SNAP_S)); then
+            echo "$(date +%H:%M) snapshot pull ..."
+            pull >/dev/null || echo "WARNING: snapshot pull failed"
+            LAST_SNAP=$(date +%s)
+        fi
     else
         FAILS=$((FAILS + 1))
         echo "$(date +%H:%M) cannot reach $ID (attempt $FAILS)"
         rc=0
         instance_exists || rc=$?
         if [[ $rc -eq 1 ]]; then
-            echo "Instance $ID no longer exists (destroyed itself, or by the host). Nothing left to pull."
-            rm -f "$_VAST_ID_CACHE"
+            echo "Instance $ID no longer exists (destroyed itself, or by the host). Nothing left to pull;"
+            echo "what the last snapshot pulled is in $VAST_RESULTS_DIR."
+            [[ "$(cat "$_VAST_ID_CACHE" 2>/dev/null)" == "$ID" ]] && rm -f "$_VAST_ID_CACHE"
+            vast_event destroyed "$ID" gone
             exit 1
         fi
         connect || true
@@ -109,7 +129,7 @@ while true; do
     if ((NOW_S >= DEADLINE)); then
         echo "DEADLINE: no .job-done after ${MAX_HOURS} h + ${MARGIN_MIN} min. Pulling what exists, then destroying (cost cap)."
         pull || echo "WARNING: pull failed - results are lost with the box."
-        destroy
+        destroy deadline
         exit 1
     fi
     LEFT=$((DEADLINE - NOW_S))
@@ -118,7 +138,9 @@ while true; do
     sleep "$SLEEP"
 done
 
-echo "Job finished with exit code $(ssh "${SSH_OPTS[@]}" "$REMOTE" "cat ~/$RDIR/.job-done" 2>/dev/null || echo '?')"
+JOB_RC=$(ssh "${SSH_OPTS[@]}" "$REMOTE" "cat ~/$RDIR/.job-done" 2>/dev/null || echo '?')
+echo "Job finished with exit code $JOB_RC"
+vast_event finished "$ID" "$JOB_RC"
 
 # A failed pull is retried for a few minutes; after that the box is destroyed anyway, since
 # run_capped.sh would destroy it after --pull-wait regardless.

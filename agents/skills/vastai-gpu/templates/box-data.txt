@@ -1,3 +1,4 @@
+# vastai-gpu skill template v2
 # Local data the GPU box needs, pushed by scripts/vast/sync_up.sh (rsync --files-from).
 # One path per line, relative to the repo root; directories are copied recursively.
 # Lines starting with # are ignored. The host can read everything listed here.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # Run a job ON the vast.ai box under a hard time cap, wait for the results to be pulled, then
 # ALWAYS destroy the box. Uses no secret of ours: the destroy call authenticates with the
 # CONTAINER_API_KEY that vast.ai injects into every instance.

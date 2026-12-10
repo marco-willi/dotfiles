@@ -91,7 +91,7 @@ the user nothing in the env uses the GPU yet.
 ## GPU-box extras
 
 - `lambda`: follow the `lambda-gpu` skill (`../../lambda-gpu/`) Steps 1–4.
-- `vast`: follow the `vastai-gpu` skill (`../../vastai-gpu/`) Steps 1–4.
+- `vast`: follow the `vastai-gpu` skill's install guide (`../../vastai-gpu/references/setup.md`) Steps 1–4.
 
 Reuse what is already decided: the project name; env `uv` → `uv` install mode; append the env
 snippet only if `dotenv` is selected and the Makefile snippet only if `makefile` is. Ask the

@@ -6,6 +6,7 @@
 #   agents/tools/check-source.sh --accept <name>   store the fetched copy as the new snapshot, bump `reviewed`
 #
 # Status (last line): UNCHANGED | CHANGED (unified diff above) | NEW (no snapshot yet) | FETCH_FAILED
+#                     | NO_SOURCE (the steps are in the TOOL.md, pinned)
 # The fetched copy goes to a temp dir; nothing is executed.
 set -euo pipefail
 
@@ -32,7 +33,7 @@ snapshot="$TOOLS_DIR/$name/source.snapshot"
 
 # `source:` from the TOOL.md frontmatter
 source_url="$(sed -n '/^---$/,/^---$/s/^source:[[:space:]]*//p' "$tool_md" | head -1)"
-[ -n "$source_url" ] || { echo "no source: in $tool_md" >&2; exit 2; }
+[ -n "$source_url" ] || { echo "NO_SOURCE"; exit 0; }
 
 fetched="$(mktemp -d)/source.txt"
 if ! curl -fsSL --max-time 30 "$source_url" -o "$fetched"; then

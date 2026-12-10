@@ -1,17 +1,24 @@
 #!/bin/bash
+# vastai-gpu skill template v2
 # Run the on-box scripts from your machine (LOCAL), in ~/VAST_REMOTE_DIR on the box, with the
 # remote and results dirs taken from the local .env (so both sides agree).
 #
 # Usage:
-#   ./scripts/vast/remote.sh setup                    # setup_remote.sh: Python env + GPU load test
-#                                                     # (destroys the box if the GPU is throttled)
+#   ./scripts/vast/remote.sh setup [--no-gpu-check]   # setup_remote.sh: Python env (+ GPU load test)
+#   ./scripts/vast/remote.sh burn                     # GPU load test only (skipped if it passed)
+#   ./scripts/vast/remote.sh exec <command...>        # a command in the project dir, env activated
 #   ./scripts/vast/remote.sh job [--max-hours H] [--pull-wait MIN] [--keep] <command...>
 #                                                     # run_capped.sh in tmux session "job"
 #   ./scripts/vast/remote.sh log [N]                  # last N (default 40) lines of the newest job log
+#   ./scripts/vast/remote.sh gpu [SECS]               # while the job runs: sample clocks for SECS
+#                                                     # (30); exit 3 = throttled under load
 #
+# setup/burn destroy the box when the GPU fails the load test (exit 3), unless prepare.sh runs them
+# (it destroys and records itself). `gpu` never destroys: the job may have results; pull a snapshot
+# (collect.sh --now), then terminate_instance.sh --failed throttle.
 # `job` refuses to start a second job, and shows the log after a few seconds: a bad command line
-# also ends the box (run_capped.sh destroys it after --pull-wait), so check it. Then run
-# ./scripts/vast/collect.sh --max-hours <H> with the same H.
+# also ends the box (run_capped.sh destroys it after --pull-wait). Read `log` again after the first
+# training step (an OOM shows up only then). Then run collect.sh --max-hours <H> with the same H.
 
 set -e
 
@@ -24,7 +31,11 @@ DIR_Q="\$HOME/$(printf '%q' "$VAST_REMOTE_DIR")"
 RES_Q="$(printf '%q' "$VAST_RESULTS_DIR")"
 ENV_Q="PROJECT_DIR=$DIR_Q RESULTS_DIR=$RES_Q"
 ENV_Q+=" VAST_GPU_CHECK_SECS=$(printf '%q' "${VAST_GPU_CHECK_SECS:-45}") VAST_MIN_TFLOPS=$(printf '%q' "${VAST_MIN_TFLOPS:-0}")"
+# Activate the env that setup_remote.sh built, and the allowlisted secrets (sync_up.sh), if any.
+# shellcheck disable=SC2016  # expands on the box
+ACTIVATE_Q='if [ -f ~/.vast_activate ]; then . "$(cat ~/.vast_activate)"; fi; if [ -f .env.box ]; then set -a; . ./.env.box; set +a; fi'
 
+# shellcheck disable=SC2029  # the command lines are built to expand here, quoted with %q
 remote() { ssh "${SSH_OPTS[@]}" "$REMOTE" "$@"; }
 
 show_log() {
@@ -32,25 +43,39 @@ show_log() {
             if [ -n \"\$f\" ]; then echo \"== \$f\"; tail -n ${1:-40} \"\$f\"; else echo 'no job log yet'; fi"
 }
 
+# Exit code 3 from the GPU load test: destroy, unless prepare.sh handles failures itself.
+gpu_failed() {
+    [[ -n "${_VAST_OUTER_HANDLES_FAILURE:-}" ]] && return 0
+    vast_destroy_failed "$(vast_id)" burn "GPU failed the load test" || true
+    echo "Rent another offer (list_offers.sh)." >&2
+}
+
 case "${1:-}" in
     setup)
+        PHASE=all
+        [[ "${2:-}" == "--no-gpu-check" ]] && PHASE="env"
         rc=0
-        remote "cd $DIR_Q && $ENV_Q bash scripts/vast/setup_remote.sh" || rc=$?
+        remote "cd $DIR_Q && $ENV_Q bash scripts/vast/setup_remote.sh $PHASE" || rc=$?
+        [[ $rc == 3 ]] && gpu_failed
+        exit "$rc"
+        ;;
+    burn)
+        rc=0
+        remote "cd $DIR_Q && $ENV_Q bash scripts/vast/setup_remote.sh gpu" || rc=$?
+        [[ $rc == 3 ]] && gpu_failed
+        exit "$rc"
+        ;;
+    exec)
+        shift
+        [[ $# -gt 0 ]] || { echo "usage: $0 exec <command...>" >&2; exit 2; }
+        remote "cd $DIR_Q && $ACTIVATE_Q; $ENV_Q$(printf ' %q' "$@")"
+        ;;
+    gpu)
+        rc=0
+        remote "$ACTIVATE_Q; python3 - --watch ${2:-30}" <"$_VAST_DIR/gpu_check.py" || rc=$?
         if [[ $rc == 3 ]]; then
-            # Throttled/capped GPU (gpu_check.py). Code and data came from here: nothing is lost.
-            ID="$(vast_id)"
-            if [[ "${VAST_KEEP_FAILED:-}" == "1" ]]; then
-                echo "GPU check failed; VAST_KEEP_FAILED=1, so instance $ID is kept - it is billing." >&2
-                echo "Destroy it: ./scripts/vast/terminate_instance.sh $ID" >&2
-            else
-                echo "GPU check failed: destroying instance $ID ..." >&2
-                if vast destroy instance "$ID" -y >/dev/null; then
-                    rm -f "$_VAST_ID_CACHE"
-                    echo "Destroyed $ID. Rent another offer (list_offers.sh)." >&2
-                else
-                    echo "ERROR: destroy failed - run ./scripts/vast/terminate_instance.sh $ID now" >&2
-                fi
-            fi
+            echo "THROTTLED under load. If the job's throughput confirms it: ./scripts/vast/collect.sh --now," >&2
+            echo "then ./scripts/vast/terminate_instance.sh --failed throttle (within the approved run)." >&2
         fi
         exit "$rc"
         ;;
@@ -70,13 +95,14 @@ case "${1:-}" in
         remote "tmux has-session -t job 2>/dev/null" ||
             echo "WARNING: the job session already ended - read the log above; the box is being destroyed."
         echo ""
-        echo "Now keep this running: ./scripts/vast/collect.sh --max-hours <same H>"
+        echo "Now, in the background: ./scripts/vast/collect.sh --max-hours <same H>"
+        echo "Then: ./scripts/vast/remote.sh log after the first step (OOM?), remote.sh gpu at ~15 min."
         ;;
     log)
         show_log "${2:-40}"
         ;;
     *)
-        sed -n '5,10p' "$0"
+        sed -n '6,15p' "$0"
         exit 2
         ;;
 esac
