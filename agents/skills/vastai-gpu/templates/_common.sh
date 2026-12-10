@@ -199,6 +199,7 @@ vast_destroy_failed() {
 vast_step() {
     local name="$1" secs="$2" t0 rc=0
     shift 2
+    # shellcheck disable=SC2034  # read by the caller (prepare.sh)
     VAST_STEP="$name"
     VAST_STEP_DETAIL=""
     t0=$(date +%s)
